@@ -9,8 +9,8 @@ export default function Footer() {
   const pathname = usePathname();
   const botUsername = (process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME || 'nova123456789_bot').replace(/^@/, '');
 
-  // Hide footer completely when running inside the Telegram Mini App
-  if (pathname === '/telegram-app') {
+  // Hide footer inside Telegram Mini App and dedicated Receipt view
+  if (pathname === '/telegram-app' || pathname?.startsWith('/receipt')) {
     return null;
   }
 

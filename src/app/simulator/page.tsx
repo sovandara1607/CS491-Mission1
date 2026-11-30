@@ -119,13 +119,21 @@ export default function SimulatorPage() {
       </div>
 
       {recentOrder && (
-        <div className="p-3.5 border border-emerald-400/40 bg-emerald-950/20 flex items-center justify-between gap-3 text-xs font-mono">
+        <div className="p-3.5 border border-emerald-400/40 bg-emerald-950/20 flex flex-wrap items-center justify-between gap-3 text-xs font-mono">
           <span className="text-emerald-300">
             ✓ Live order <strong>#{recentOrder.id}</strong> (${recentOrder.totalAmount.toFixed(2)}) created in database!
           </span>
-          <Link href="/admin" className="px-2.5 py-1 bg-white text-black font-bold hover:bg-slate-200 transition">
-            Inspect in Admin →
-          </Link>
+          <div className="flex items-center gap-2">
+            <Link
+              href={`/receipt/${encodeURIComponent(recentOrder.id)}`}
+              className="px-2.5 py-1 border border-emerald-400/50 text-emerald-200 hover:bg-emerald-900/40 font-bold transition"
+            >
+              🧾 View Receipt
+            </Link>
+            <Link href="/admin" className="px-2.5 py-1 bg-white text-black font-bold hover:bg-slate-200 transition">
+              Inspect in Admin →
+            </Link>
+          </div>
         </div>
       )}
 
@@ -155,7 +163,7 @@ export default function SimulatorPage() {
 
         {/* Quick Command Pills */}
         <div className="px-4 py-2 border-b border-[var(--line)] bg-[#0c0d12] flex items-center gap-1.5 overflow-x-auto text-[11px] font-mono">
-          {['/start', '/catalog', '/cart', '/info', '/status ORD-23358'].map(cmd => (
+          {['/start', '/catalog', '/cart', '/info', '/status ORD-23358', '/receipt ORD-23358'].map(cmd => (
             <button
               key={cmd}
               onClick={() => sendMessage(cmd)}
@@ -187,7 +195,14 @@ export default function SimulatorPage() {
                     <div key={rIdx} className="flex gap-1">
                       {row.map((btn, bIdx) => {
                         if (btn.web_app?.url || btn.url) {
-                          const target = btn.web_app?.url ? '/telegram-app' : btn.url!;
+                          const rawUrl = btn.web_app?.url || btn.url!;
+                          let target = rawUrl;
+                          try {
+                            const parsed = new URL(rawUrl);
+                            target = `${parsed.pathname}${parsed.search}`;
+                          } catch {
+                            target = rawUrl;
+                          }
                           return (
                             <Link
                               key={bIdx}

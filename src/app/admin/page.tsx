@@ -1,13 +1,15 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
 import { Order, OrderStatus, OrderChannel } from '@/lib/types';
 import {
   Send,
   Globe,
   Search,
   RefreshCw,
-  Bell
+  Bell,
+  Receipt
 } from 'lucide-react';
 
 export default function AdminPage() {
@@ -409,6 +411,15 @@ export default function AdminPage() {
                 <span>Created: {new Date(selectedOrder.createdAt).toLocaleString()}</span>
                 <span>Payment: {selectedOrder.paymentMethod === 'BANK_TRANSFER' ? 'ABA KHQR' : selectedOrder.paymentMethod}</span>
               </div>
+
+              <Link
+                href={`/receipt/${encodeURIComponent(selectedOrder.id)}`}
+                target="_blank"
+                className="w-full py-2 border border-[var(--line-strong)] bg-[var(--card-bg-subtle)] hover:border-white text-white font-mono text-xs font-bold transition flex items-center justify-center gap-1.5"
+              >
+                <Receipt className="w-3.5 h-3.5 text-sky-400" />
+                <span>View / Print Receipt #{selectedOrder.id}</span>
+              </Link>
 
             </div>
           ) : (

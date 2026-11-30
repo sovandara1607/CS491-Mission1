@@ -2,8 +2,10 @@
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Script from 'next/script';
+import Link from 'next/link';
 import { Product, Order } from '@/lib/types';
 import KhqrCard from '@/components/KhqrCard';
+import OrderReceipt, { saveReceiptLocally } from '@/components/OrderReceipt';
 import {
   Minus,
   Plus,
@@ -15,7 +17,8 @@ import {
   RefreshCw,
   X,
   Info,
-  Clock
+  Clock,
+  Receipt
 } from 'lucide-react';
 
 const SAVED_ORDERS_KEY = 'novamart_tma_order_ids';
@@ -300,6 +303,7 @@ export default function TelegramMiniApp() {
 
       const data = await res.json();
       if (data.success) {
+        saveReceiptLocally(data.order);
         setCreatedOrder(data.order);
         setTrackOrderId(data.order.id);
         saveOrderIdLocally(data.order.id);
@@ -620,54 +624,24 @@ export default function TelegramMiniApp() {
               <div className="space-y-4">
                 
                 {createdOrder ? (
-                  <div className="p-5 border border-[var(--line)] bg-[var(--card-bg)] text-center space-y-4 my-2">
-                    <div className="w-12 h-12 bg-white text-black flex items-center justify-center mx-auto font-bold font-mono text-xl">
-                      ✓
-                    </div>
-                    <div>
-                      <h3 className="text-base font-bold font-mono text-white">Order Confirmed!</h3>
-                      <p className="text-xs font-mono text-[var(--accent-green)] mt-1">
-                        Order ID: #{createdOrder.id}
-                      </p>
-                    </div>
-
-                    <div className="p-3 border border-[var(--line)] bg-[var(--input-bg)] text-left text-xs font-mono space-y-2">
-                      <div className="flex justify-between">
-                        <span className="text-[var(--subtle)]">Customer:</span>
-                        <span className="text-white font-bold">{createdOrder.customerName}</span>
+                  <div className="space-y-4 my-1">
+                    <div className="p-3.5 border border-[var(--accent-green)]/30 bg-[var(--accent-green)]/10 flex items-center gap-3">
+                      <div className="w-9 h-9 bg-white text-black flex items-center justify-center font-bold font-mono text-base flex-shrink-0">
+                        ✓
                       </div>
-                      <div className="flex justify-between">
-                        <span className="text-[var(--subtle)]">Phone:</span>
-                        <span className="text-white font-mono">{createdOrder.customerPhone}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-[var(--subtle)]">Total Amount:</span>
-                        <span className="text-white font-bold">${createdOrder.totalAmount.toFixed(2)}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-[var(--subtle)]">Payment:</span>
-                        <span className="text-[var(--accent-green)] font-semibold">
-                          {createdOrder.paymentMethod === 'BANK_TRANSFER' ? 'ABA KHQR' : 'Cash on Delivery'}
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-[var(--muted)] pt-1 border-t border-[var(--line)] leading-relaxed">
-                        Address: {createdOrder.customerAddress}
-                      </div>
-                    </div>
-
-                    {createdOrder.paymentMethod === 'BANK_TRANSFER' && (
                       <div className="text-left">
-                        <KhqrCard amountUsd={createdOrder.totalAmount} orderRef={createdOrder.id} />
+                        <h3 className="text-sm font-bold font-mono text-white">Order Confirmed!</h3>
+                        <p className="text-[11px] text-[var(--muted)] leading-snug">
+                          {tgUser
+                            ? 'Receipt sent to your Telegram chat. Live shipping updates enabled.'
+                            : 'Save your receipt below. Our courier will call before arrival.'}
+                        </p>
                       </div>
-                    )}
+                    </div>
 
-                    <p className="text-xs text-[var(--muted)] leading-relaxed">
-                      {tgUser
-                        ? 'A receipt has been sent to your Telegram chat. You will receive live shipping updates automatically.'
-                        : 'Our dispatch team will contact your phone before courier arrival.'}
-                    </p>
+                    <OrderReceipt order={createdOrder} compact={true} showKhqr={true} />
 
-                    <div className="space-y-2 pt-2">
+                    <div className="space-y-2 pt-1">
                       <button
                         onClick={() => {
                           triggerHaptic('light');
@@ -1020,6 +994,18 @@ export default function TelegramMiniApp() {
                         ))}
                       </div>
                     </div>
+
+                    <Link
+                      href={`/receipt/${encodeURIComponent(trackedOrder.id)}`}
+                      onClick={() => {
+                        triggerHaptic('light');
+                        saveReceiptLocally(trackedOrder);
+                      }}
+                      className="w-full py-2 border border-[var(--line-strong)] bg-[var(--card-bg-subtle)] hover:border-white text-white font-mono text-xs font-bold transition flex items-center justify-center gap-1.5"
+                    >
+                      <Receipt className="w-3.5 h-3.5 text-sky-400" />
+                      <span>View / Save Official Receipt</span>
+                    </Link>
 
                   </div>
                 )}

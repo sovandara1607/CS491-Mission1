@@ -16,7 +16,6 @@ export interface TelegramBotReply {
   orderCreated?: Order;
 }
 
-const DEFAULT_BOT_TOKEN = '9190849978:AAHo5wZK-CjQP2Dnbzi3MkvJrXLjHdL9lzQ';
 const DEFAULT_ADMIN_CHAT_ID = '894685975';
 
 export function getPublicHttpsUrl(): string {
@@ -134,6 +133,10 @@ export async function processTelegramMessage(
       const orderId = callbackData.replace('status_', '');
       return handleStatusLookup(orderId, appUrl);
     }
+    if (callbackData.startsWith('receipt_')) {
+      const orderId = callbackData.replace('receipt_', '');
+      return handleReceiptLookup(orderId, appUrl);
+    }
     if (callbackData === 'cmd_info') {
       return handleDeliveryInfo(appUrl);
     }
@@ -171,6 +174,9 @@ export async function processTelegramMessage(
     if (payload.startsWith('status_')) {
       return handleStatusLookup(payload.replace('status_', ''), appUrl);
     }
+    if (payload.startsWith('receipt_')) {
+      return handleReceiptLookup(payload.replace('receipt_', ''), appUrl);
+    }
     resetBotSession(userId, 'telegram');
     return handleStartCommand(userDisplayName, appUrl);
   }
@@ -190,6 +196,19 @@ export async function processTelegramMessage(
 
   if (lowerText === '/info' || lowerText === '/delivery' || lowerText === 'info' || lowerText === 'delivery') {
     return handleDeliveryInfo(appUrl);
+  }
+
+  if (lowerText.startsWith('/receipt') || lowerText.startsWith('receipt')) {
+    const parts = text.split(/\s+/);
+    if (parts.length > 1) {
+      return handleReceiptLookup(parts[1].trim(), appUrl);
+    }
+    return {
+      text: `🧾 *Official Order Receipt*\n\nSend:\n\`/receipt ORD-XXXXX\`\n\nExample: \`/receipt ORD-23358\``,
+      buttons: [
+        [{ text: '🛍️ View Orders in Mini App', web_app: { url: `${appUrl}/telegram-app?tab=track` } }]
+      ]
+    };
   }
 
   if (lowerText.startsWith('/status') || lowerText.startsWith('status')) {
@@ -540,19 +559,11 @@ async function handleOrderConfirmation(
     await notifyAdminNewOrder(order);
   }
 
-  const payLabel = order.paymentMethod === 'BANK_TRANSFER' ? 'ABA KHQR / Bakong' : 'Cash on Delivery (COD)';
-
   return {
-    text: `✅ *Order Placed Successfully!*\n` +
-      `──────────────────────\n` +
-      `• *Order ID:* \`${order.id}\`\n` +
-      `• *Total Amount:* *$${order.totalAmount.toFixed(2)}*\n` +
-      `• *Payment:* ${payLabel}\n` +
-      `• *Status:* 🟢 CONFIRMED\n\n` +
-      `🚚 *Next Steps:*\n` +
-      `Our dispatch team is preparing your parcel. The courier will call \`${order.customerPhone}\` before arrival.\n\n` +
-      `You will receive automatic Telegram alerts as your order ships.`,
+    text: `${formatTelegramReceipt(order)}\n\n` +
+      `🚚 *Next Steps:* Our courier will call \`${order.customerPhone}\` before arrival. You will receive automatic Telegram alerts as your order ships.`,
     buttons: [
+      [{ text: '🧾 Open Printable Receipt', web_app: { url: `${appUrl}/receipt/${order.id}` } }],
       [
         { text: '📦 Track Status', callback_data: `status_${order.id}` },
         { text: '🛍️ Shop More', web_app: { url: `${appUrl}/telegram-app` } }
@@ -617,12 +628,82 @@ function handleStatusLookup(orderId: string, appUrl: string): TelegramBotReply {
       `• *Phone:* \`${order.customerPhone}\`\n` +
       `• *Address:* ${escapeMarkdown(order.customerAddress)}\n` +
       `• *Payment:* ${order.paymentMethod === 'BANK_TRANSFER' ? 'ABA KHQR' : 'COD'} ($${order.totalAmount.toFixed(2)})\n` +
-      `• *Placed:* ${new Date(order.createdAt).toLocaleString()}\n\n` +
+      `• *Placed:* ${formatCambodiaTime(order.createdAt)}\n\n` +
       `*Items:*\n` +
       order.items.map(i => `▫️ ${i.quantity}x ${escapeMarkdown(i.productName)} ($${i.totalPrice.toFixed(2)})`).join('\n'),
     buttons: [
       [
-        { text: '🔄 Refresh Status', callback_data: `status_${order.id}` },
+        { text: '🧾 Printable Receipt', web_app: { url: `${appUrl}/receipt/${order.id}` } },
+        { text: '🔄 Refresh Status', callback_data: `status_${order.id}` }
+      ],
+      [{ text: '🛍️ Open Store', web_app: { url: `${appUrl}/telegram-app` } }]
+    ]
+  };
+}
+
+function formatCambodiaTime(iso: string): string {
+  return new Date(iso).toLocaleString('en-US', {
+    timeZone: 'Asia/Phnom_Penh',
+    year: 'numeric',
+    month: 'short',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit'
+  });
+}
+
+function formatTelegramReceipt(order: Order): string {
+  const payLabel = order.paymentMethod === 'BANK_TRANSFER' ? 'ABA KHQR / Bakong' : 'Cash on Delivery (COD)';
+  const totalKhr = Math.round(order.totalAmount * 4100).toLocaleString();
+  const dateStr = formatCambodiaTime(order.createdAt);
+  const itemsText = order.items
+    .map(i => {
+      const lineTotal = (i.totalPrice ?? i.unitPrice * i.quantity).toFixed(2);
+      return `▫️ ${escapeMarkdown(i.productName)}\n    ${i.quantity} × $${i.unitPrice.toFixed(2)} = *$${lineTotal}*`;
+    })
+    .join('\n');
+
+  return (
+    `🧾 *NOVAMART — OFFICIAL SALES RECEIPT*\n` +
+    `──────────────────────\n` +
+    `• *Receipt No:* \`#${order.id}\`\n` +
+    `• *Date:* ${dateStr}\n` +
+    `• *Status:* ${getStatusEmoji(order.status)} *${order.status}*\n` +
+    `• *Channel:* ${order.channel.toUpperCase()}\n` +
+    `──────────────────────\n` +
+    `• *Customer:* ${escapeMarkdown(order.customerName)}\n` +
+    `• *Phone:* \`${order.customerPhone}\`\n` +
+    `• *Address:* ${escapeMarkdown(order.customerAddress)}\n` +
+    `──────────────────────\n` +
+    `*Items:*\n${itemsText}\n` +
+    `──────────────────────\n` +
+    `• *Subtotal:* $${order.totalAmount.toFixed(2)}\n` +
+    `• *Express Delivery:* FREE\n` +
+    `• *Payment:* ${payLabel}\n` +
+    `💰 *TOTAL DUE:* *$${order.totalAmount.toFixed(2)}* _(≈ ${totalKhr} KHR)_\n` +
+    `──────────────────────\n` +
+    `🛡️ _1-Year Official Warranty • 7-Day Replacement_`
+  );
+}
+
+function handleReceiptLookup(orderId: string, appUrl: string): TelegramBotReply {
+  const order = getOrderById(orderId);
+  if (!order) {
+    return {
+      text: `❌ Receipt \`${escapeMarkdown(orderId)}\` was not found.\n\nCheck your Order ID (e.g. \`/receipt ORD-23358\`) or view recent orders in the Mini App.`,
+      buttons: [
+        [{ text: '🛍️ Open Mini App', web_app: { url: `${appUrl}/telegram-app?tab=track` } }],
+        [{ text: '🔙 Main Menu', callback_data: 'cmd_start' }]
+      ]
+    };
+  }
+
+  return {
+    text: formatTelegramReceipt(order),
+    buttons: [
+      [{ text: '🧾 Open Printable Receipt', web_app: { url: `${appUrl}/receipt/${order.id}` } }],
+      [
+        { text: '📦 Track Status', callback_data: `status_${order.id}` },
         { text: '🛍️ Open Store', web_app: { url: `${appUrl}/telegram-app` } }
       ]
     ]
@@ -686,27 +767,18 @@ export async function notifyAdminNewOrder(order: Order) {
   });
 }
 
-// Proactive Notification: Send receipt to customer who ordered in Mini App
+// Proactive Notification: Send official receipt to customer who ordered in Mini App
 export async function notifyCustomerNewOrder(order: Order) {
   if (!order.channelUserId) return { ok: false };
   const appUrl = getPublicHttpsUrl();
-  const itemsText = order.items
-    .map(i => `▫️ ${i.quantity}x ${escapeMarkdown(i.productName)} — $${i.totalPrice.toFixed(2)}`)
-    .join('\n');
 
   const text =
-    `✅ *NovaMart Order Confirmed — #${order.id}*\n` +
-    `──────────────────────\n` +
-    `Thank you, *${escapeMarkdown(order.customerName)}*!\n\n` +
-    `*Items:*\n${itemsText}\n` +
-    `──────────────────────\n` +
-    `• *Total:* *$${order.totalAmount.toFixed(2)}*\n` +
-    `• *Payment:* ${order.paymentMethod === 'BANK_TRANSFER' ? 'ABA KHQR / Bakong' : 'Cash on Delivery (COD)'}\n` +
-    `• *Destination:* ${escapeMarkdown(order.customerAddress)}\n\n` +
+    `${formatTelegramReceipt(order)}\n\n` +
     `We will message you here as soon as our courier dispatches your parcel.`;
 
   return sendTelegramApiMessage(order.channelUserId, text, {
     inline_keyboard: [
+      [{ text: '🧾 Open Printable Receipt', web_app: { url: `${appUrl}/receipt/${order.id}` } }],
       [
         { text: '📦 Track Status', callback_data: `status_${order.id}` },
         { text: '🛍️ Open Mini App', web_app: { url: `${appUrl}/telegram-app?tab=track` } }
@@ -782,8 +854,9 @@ function escapeMarkdown(text: string): string {
 }
 
 export async function sendTelegramApiMessage(chatId: string | number, text: string, replyMarkup?: any) {
-  const token = process.env.TELEGRAM_BOT_TOKEN || DEFAULT_BOT_TOKEN;
+  const token = process.env.TELEGRAM_BOT_TOKEN;
   if (!token) {
+    console.warn('[Telegram] TELEGRAM_BOT_TOKEN is not configured in environment variables.');
     return { ok: true, simulated: true };
   }
 
@@ -822,7 +895,7 @@ export async function sendTelegramApiMessage(chatId: string | number, text: stri
 }
 
 export async function answerTelegramCallbackQuery(callbackQueryId: string, text?: string) {
-  const token = process.env.TELEGRAM_BOT_TOKEN || DEFAULT_BOT_TOKEN;
+  const token = process.env.TELEGRAM_BOT_TOKEN;
   if (!token) return { ok: true };
 
   try {

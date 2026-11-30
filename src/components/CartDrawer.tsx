@@ -2,7 +2,9 @@
 
 import React, { useState } from 'react';
 import { useCart } from '@/context/CartContext';
+import { Order } from '@/lib/types';
 import KhqrCard from '@/components/KhqrCard';
+import OrderReceipt, { saveReceiptLocally } from '@/components/OrderReceipt';
 import { X, Trash2, Plus, Minus, Send } from 'lucide-react';
 
 export default function CartDrawer() {
@@ -12,7 +14,7 @@ export default function CartDrawer() {
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerAddress, setCustomerAddress] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'COD' | 'BANK_TRANSFER'>('COD');
-  const [orderSuccess, setOrderSuccess] = useState<any>(null);
+  const [orderSuccess, setOrderSuccess] = useState<Order | null>(null);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -45,6 +47,7 @@ export default function CartDrawer() {
 
       const data = await res.json();
       if (data.success) {
+        saveReceiptLocally(data.order);
         setOrderSuccess(data.order);
         clearCart();
         setIsCheckingOut(false);
@@ -80,7 +83,7 @@ export default function CartDrawer() {
                 ន
               </span>
               <h2 className="text-xs font-mono font-bold tracking-wider uppercase text-white">
-                Your Shopping Cart
+                {orderSuccess ? 'Official Order Receipt' : 'Your Shopping Cart'}
               </h2>
             </div>
             <button
@@ -100,32 +103,23 @@ export default function CartDrawer() {
           <div className="flex-1 overflow-y-auto p-6 space-y-4">
             
             {orderSuccess ? (
-              <div className="p-6 border border-[var(--line)] bg-[var(--card-bg)] text-center space-y-4 my-4">
-                <div className="w-10 h-10 bg-white text-black flex items-center justify-center mx-auto font-bold font-mono">
-                  ✓
-                </div>
-                <div>
-                  <h3 className="text-base font-bold font-mono text-white">Order Received</h3>
-                  <p className="text-xs font-mono text-[var(--accent-green)] mt-1">
-                    Order ID: #{orderSuccess.id}
-                  </p>
-                </div>
-
-                <div className="p-3 border border-[var(--line)] bg-[var(--input-bg)] text-left text-xs font-mono space-y-1.5">
-                  <p className="flex justify-between"><span className="text-[var(--subtle)]">Customer:</span> <span className="font-bold text-white">{orderSuccess.customerName}</span></p>
-                  <p className="flex justify-between"><span className="text-[var(--subtle)]">Total:</span> <span className="font-bold text-white">${orderSuccess.totalAmount.toFixed(2)}</span></p>
-                  <p className="flex justify-between"><span className="text-[var(--subtle)]">Payment:</span> <span>{orderSuccess.paymentMethod === 'BANK_TRANSFER' ? 'ABA KHQR' : 'Cash on Delivery (COD)'}</span></p>
-                  <p className="flex justify-between"><span className="text-[var(--subtle)]">Shipping to:</span> <span className="truncate max-w-[180px]">{orderSuccess.customerAddress}</span></p>
-                </div>
-
-                {orderSuccess.paymentMethod === 'BANK_TRANSFER' && (
-                  <div className="text-left">
-                    <KhqrCard amountUsd={orderSuccess.totalAmount} orderRef={orderSuccess.id} />
+              <div className="space-y-4 my-1">
+                <div className="p-3.5 border border-[var(--accent-green)]/30 bg-[var(--accent-green)]/10 flex items-center gap-3">
+                  <div className="w-8 h-8 bg-white text-black flex items-center justify-center font-bold font-mono flex-shrink-0">
+                    ✓
                   </div>
-                )}
+                  <div className="text-left">
+                    <h3 className="text-sm font-bold font-mono text-white">Order Confirmed</h3>
+                    <p className="text-[11px] text-[var(--muted)]">
+                      Our courier will call your phone before arrival. Save your receipt below.
+                    </p>
+                  </div>
+                </div>
 
-                <p className="text-xs text-[var(--muted)] leading-relaxed">
-                  Thank you! Our courier will call your phone before arriving. You can also track <strong className="font-mono text-white">{orderSuccess.id}</strong> inside our Telegram Bot.
+                <OrderReceipt order={orderSuccess} compact={true} showKhqr={true} />
+
+                <p className="text-[11px] text-center text-[var(--muted)] leading-relaxed">
+                  Track <strong className="font-mono text-white">{orderSuccess.id}</strong> anytime inside our Telegram Bot or Mini App.
                 </p>
 
                 <button
@@ -133,7 +127,7 @@ export default function CartDrawer() {
                     setOrderSuccess(null);
                     setIsCartOpen(false);
                   }}
-                  className="w-full py-2.5 bg-white text-black font-mono text-xs font-bold hover:bg-slate-200 transition"
+                  className="w-full py-2.5 border border-[var(--line-strong)] text-white hover:bg-white hover:text-black font-mono text-xs font-bold transition"
                 >
                   Continue Shopping
                 </button>

@@ -139,3 +139,53 @@ body {
   background: var(--secondary-btn-hover);
   border-color: var(--line-strong);
 }
+
+/* Crisp black-on-white print styling for Official Sales Receipts */
+@media print {
+  @page {
+    size: auto;
+    margin: 12mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    background-image: none !important;
+    color: #111827 !important;
+  }
+
+  .receipt-sheet {
+    background: #ffffff !important;
+    color: #111827 !important;
+    border: 1px solid #111827 !important;
+    box-shadow: none !important;
+  }
+
+  .receipt-header {
+    background: #f3f4f6 !important;
+    border-bottom-color: #9ca3af !important;
+  }
+
+  .receipt-mark {
+    background: #111827 !important;
+    color: #ffffff !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .receipt-ink {
+    color: #111827 !important;
+  }
+
+  .receipt-muted {
+    color: #4b5563 !important;
+  }
+
+  .receipt-status {
+    color: #047857 !important;
+  }
+
+  .receipt-box {
+    background: #f9fafb !important;
+    border-color: #d1d5db !important;
+  }
+}

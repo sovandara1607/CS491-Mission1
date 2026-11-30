@@ -12,8 +12,8 @@ export default function Navbar() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const botUsername = (process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME || 'nova123456789_bot').replace(/^@/, '');
 
-  // Hide the desktop navbar completely inside Telegram Mini App
-  if (pathname === '/telegram-app') {
+  // Hide the desktop navbar inside Telegram Mini App and dedicated Receipt view
+  if (pathname === '/telegram-app' || pathname?.startsWith('/receipt')) {
     return null;
   }
 
