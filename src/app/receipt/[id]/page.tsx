@@ -5,6 +5,7 @@ import Link from 'next/link';
 import Script from 'next/script';
 import { useParams } from 'next/navigation';
 import { Order } from '@/lib/types';
+import { decodeOrderPayload } from '@/lib/receiptEncoding';
 import OrderReceipt, { loadReceiptLocally, saveReceiptLocally } from '@/components/OrderReceipt';
 import { ArrowLeft, Send, Smartphone } from 'lucide-react';
 
@@ -58,9 +59,16 @@ export default function ReceiptPage() {
       }
 
       const cached = loadReceiptLocally(rawId);
+      const urlDecoded =
+        typeof window !== 'undefined'
+          ? decodeOrderPayload(new URLSearchParams(window.location.search).get('d'))
+          : null;
+
+      const fallbackOrder = cached || urlDecoded;
       if (!cancelled) {
-        if (cached) {
-          setOrder(cached);
+        if (fallbackOrder) {
+          setOrder(fallbackOrder);
+          saveReceiptLocally(fallbackOrder);
         } else {
           setError(`Receipt #${rawId} could not be found.`);
         }

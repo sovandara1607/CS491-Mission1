@@ -9,6 +9,8 @@ import {
   resetBotSession
 } from './db';
 import { BotSession, Order, OrderStatus } from './types';
+import { encodeOrderPayload } from './receiptEncoding';
+import { renderReceiptImageResponse } from './renderReceiptImage';
 
 export interface TelegramBotReply {
   text: string;
@@ -132,6 +134,10 @@ export async function processTelegramMessage(
     if (callbackData.startsWith('status_')) {
       const orderId = callbackData.replace('status_', '');
       return handleStatusLookup(orderId, appUrl);
+    }
+    if (callbackData.startsWith('receipt_img_')) {
+      const orderId = callbackData.replace('receipt_img_', '');
+      return await handleSendReceiptImageCallback(userId, orderId, appUrl);
     }
     if (callbackData.startsWith('receipt_')) {
       const orderId = callbackData.replace('receipt_', '');
@@ -559,11 +565,16 @@ async function handleOrderConfirmation(
     await notifyAdminNewOrder(order);
   }
 
+  const receiptUrl = buildReceiptUrl(order, appUrl);
+
   return {
     text: `${formatTelegramReceipt(order)}\n\n` +
       `🚚 *Next Steps:* Our courier will call \`${order.customerPhone}\` before arrival. You will receive automatic Telegram alerts as your order ships.`,
     buttons: [
-      [{ text: '🧾 Open Printable Receipt', web_app: { url: `${appUrl}/receipt/${order.id}` } }],
+      [
+        { text: '🖼️ Save Receipt Image', callback_data: `receipt_img_${order.id}` },
+        { text: '🧾 Printable Receipt', web_app: { url: receiptUrl } }
+      ],
       [
         { text: '📦 Track Status', callback_data: `status_${order.id}` },
         { text: '🛍️ Shop More', web_app: { url: `${appUrl}/telegram-app` } }
@@ -633,10 +644,52 @@ function handleStatusLookup(orderId: string, appUrl: string): TelegramBotReply {
       order.items.map(i => `▫️ ${i.quantity}x ${escapeMarkdown(i.productName)} ($${i.totalPrice.toFixed(2)})`).join('\n'),
     buttons: [
       [
-        { text: '🧾 Printable Receipt', web_app: { url: `${appUrl}/receipt/${order.id}` } },
-        { text: '🔄 Refresh Status', callback_data: `status_${order.id}` }
+        { text: '🖼️ Save Receipt Image', callback_data: `receipt_img_${order.id}` },
+        { text: '🧾 Printable Receipt', web_app: { url: buildReceiptUrl(order, appUrl) } }
       ],
-      [{ text: '🛍️ Open Store', web_app: { url: `${appUrl}/telegram-app` } }]
+      [
+        { text: '🔄 Refresh Status', callback_data: `status_${order.id}` },
+        { text: '🛍️ Open Store', web_app: { url: `${appUrl}/telegram-app` } }
+      ]
+    ]
+  };
+}
+
+function buildReceiptUrl(order: Order, appUrl: string): string {
+  const encoded = encodeOrderPayload(order);
+  return `${appUrl}/receipt/${encodeURIComponent(order.id)}?d=${encodeURIComponent(encoded)}`;
+}
+
+async function handleSendReceiptImageCallback(
+  userId: string,
+  orderId: string,
+  appUrl: string
+): Promise<TelegramBotReply> {
+  const order = getOrderById(orderId);
+  if (!order) {
+    return {
+      text: `❌ Receipt \`${escapeMarkdown(orderId)}\` was not found.`,
+      buttons: [[{ text: '🛍️ Open Mini App', web_app: { url: `${appUrl}/telegram-app?tab=track` } }]]
+    };
+  }
+
+  const sent = await sendTelegramReceiptPhoto(userId, order);
+  if (sent.ok) {
+    return {
+      text: `✅ Official receipt image for *#${order.id}* has been sent above — tap or right-click it to save to your device.`,
+      buttons: [
+        [
+          { text: '🧾 Open Printable Receipt', web_app: { url: buildReceiptUrl(order, appUrl) } },
+          { text: '📦 Track Status', callback_data: `status_${order.id}` }
+        ]
+      ]
+    };
+  }
+
+  return {
+    text: formatTelegramReceipt(order),
+    buttons: [
+      [{ text: '🧾 Open Printable Receipt', web_app: { url: buildReceiptUrl(order, appUrl) } }]
     ]
   };
 }
@@ -701,7 +754,10 @@ function handleReceiptLookup(orderId: string, appUrl: string): TelegramBotReply 
   return {
     text: formatTelegramReceipt(order),
     buttons: [
-      [{ text: '🧾 Open Printable Receipt', web_app: { url: `${appUrl}/receipt/${order.id}` } }],
+      [
+        { text: '🖼️ Save Receipt Image', callback_data: `receipt_img_${order.id}` },
+        { text: '🧾 Printable Receipt', web_app: { url: buildReceiptUrl(order, appUrl) } }
+      ],
       [
         { text: '📦 Track Status', callback_data: `status_${order.id}` },
         { text: '🛍️ Open Store', web_app: { url: `${appUrl}/telegram-app` } }
@@ -778,7 +834,10 @@ export async function notifyCustomerNewOrder(order: Order) {
 
   return sendTelegramApiMessage(order.channelUserId, text, {
     inline_keyboard: [
-      [{ text: '🧾 Open Printable Receipt', web_app: { url: `${appUrl}/receipt/${order.id}` } }],
+      [
+        { text: '🖼️ Save Receipt Image', callback_data: `receipt_img_${order.id}` },
+        { text: '🧾 Printable Receipt', web_app: { url: buildReceiptUrl(order, appUrl) } }
+      ],
       [
         { text: '📦 Track Status', callback_data: `status_${order.id}` },
         { text: '🛍️ Open Mini App', web_app: { url: `${appUrl}/telegram-app?tab=track` } }
@@ -850,7 +909,7 @@ function getStatusEmoji(status: string): string {
 
 function escapeMarkdown(text: string): string {
   if (!text) return '';
-  return text.replace(/([_*`[\]])/g, '\\$1');
+  return text.replace(/([_*`[])/g, '\\$1');
 }
 
 export async function sendTelegramApiMessage(chatId: string | number, text: string, replyMarkup?: any) {
@@ -890,6 +949,37 @@ export async function sendTelegramApiMessage(chatId: string | number, text: stri
     return result;
   } catch (err) {
     console.error('Failed to send Telegram message:', err);
+    return { ok: false, error: err };
+  }
+}
+
+export async function sendTelegramReceiptPhoto(chatId: string | number, order: Order) {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  if (!token) {
+    return { ok: false, simulated: true };
+  }
+
+  try {
+    const imgResponse = renderReceiptImageResponse(order);
+    const pngBuffer = await imgResponse.arrayBuffer();
+    const safeId = order.id.replace(/[^a-zA-Z0-9_-]/g, '');
+
+    const formData = new FormData();
+    formData.append('chat_id', String(chatId));
+    formData.append('caption', `🧾 Official Sales Receipt #${order.id} — $${order.totalAmount.toFixed(2)}`);
+    formData.append(
+      'photo',
+      new Blob([pngBuffer], { type: 'image/png' }),
+      `NovaMart-Receipt-${safeId}.png`
+    );
+
+    const res = await fetch(`https://api.telegram.org/bot${token}/sendPhoto`, {
+      method: 'POST',
+      body: formData
+    });
+    return await res.json();
+  } catch (err) {
+    console.error('Failed to send Telegram receipt photo:', err);
     return { ok: false, error: err };
   }
 }

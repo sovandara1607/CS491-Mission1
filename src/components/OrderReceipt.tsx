@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Order } from '@/lib/types';
+import { encodeOrderPayload } from '@/lib/receiptEncoding';
 import KhqrCard from '@/components/KhqrCard';
 import {
   Printer,
@@ -11,7 +12,9 @@ import {
   Check,
   ExternalLink,
   ShieldCheck,
-  Receipt
+  Receipt,
+  Send,
+  X
 } from 'lucide-react';
 
 const KHR_RATE = 4100;
@@ -38,6 +41,7 @@ export function loadReceiptLocally(orderId: string): Order | null {
 export function formatReceiptDate(iso: string): string {
   try {
     return new Date(iso).toLocaleString('en-US', {
+      timeZone: 'Asia/Phnom_Penh',
       year: 'numeric',
       month: 'short',
       day: '2-digit',
@@ -95,224 +99,13 @@ export function formatPlainTextReceipt(order: Order): string {
   return lines.join('\n');
 }
 
-function wrapCanvasText(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  maxWidth: number
-): string[] {
-  const words = text.split(/\s+/);
-  const lines: string[] = [];
-  let current = '';
-  for (const word of words) {
-    const candidate = current ? `${current} ${word}` : word;
-    if (ctx.measureText(candidate).width > maxWidth && current) {
-      lines.push(current);
-      current = word;
-    } else {
-      current = candidate;
-    }
+function getTelegramWebApp(): any | null {
+  if (typeof window === 'undefined') return null;
+  const tg = (window as any).Telegram?.WebApp;
+  if (tg && tg.initData && tg.initData.length > 0) {
+    return tg;
   }
-  if (current) lines.push(current);
-  return lines.length ? lines : [''];
-}
-
-export function downloadReceiptPng(order: Order) {
-  if (typeof document === 'undefined') return;
-
-  const width = 560;
-  const pad = 36;
-  const contentW = width - pad * 2;
-  const scale = 2;
-
-  // Measure dynamic height first using a temporary canvas
-  const measureCanvas = document.createElement('canvas');
-  const mctx = measureCanvas.getContext('2d');
-  if (!mctx) return;
-
-  mctx.font = '13px "Roboto Mono", Menlo, Consolas, monospace';
-  const addressLines = wrapCanvasText(mctx, order.customerAddress || 'N/A', contentW - 110);
-
-  let itemBlockHeight = 0;
-  for (const item of order.items) {
-    const nameLines = wrapCanvasText(mctx, item.productName, contentW - 110);
-    itemBlockHeight += nameLines.length * 18 + 26;
-  }
-
-  const height = Math.max(660, 415 + addressLines.length * 18 + itemBlockHeight + 135);
-
-  const canvas = document.createElement('canvas');
-  canvas.width = width * scale;
-  canvas.height = height * scale;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-
-  ctx.scale(scale, scale);
-
-  // Clean paper background
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, width, height);
-
-  // Top dark header strip
-  ctx.fillStyle = '#0c0d12';
-  ctx.fillRect(0, 0, width, 96);
-
-  // Brand mark square
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(pad, 24, 34, 34);
-  ctx.fillStyle = '#0c0d12';
-  ctx.font = 'bold 20px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('ន', pad + 17, 48);
-
-  // Brand text
-  ctx.textAlign = 'left';
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 18px sans-serif';
-  ctx.fillText('NovaMart Hardware KH', pad + 46, 39);
-  ctx.fillStyle = '#9ca3af';
-  ctx.font = '11px "Roboto Mono", Menlo, Consolas, monospace';
-  ctx.fillText('OFFICIAL SALES RECEIPT  •  PHNOM PENH & 25 PROVINCES', pad + 46, 57);
-  ctx.fillStyle = '#60a5fa';
-  ctx.fillText('cs-491-mission1.vercel.app  •  @nova123456789_bot', pad + 46, 75);
-
-  let y = 124;
-
-  const drawDivider = (dashed = true) => {
-    ctx.save();
-    ctx.strokeStyle = '#d1d5db';
-    ctx.lineWidth = 1;
-    if (dashed) ctx.setLineDash([5, 4]);
-    ctx.beginPath();
-    ctx.moveTo(pad, y);
-    ctx.lineTo(width - pad, y);
-    ctx.stroke();
-    ctx.restore();
-    y += 20;
-  };
-
-  const drawRow = (label: string, value: string, boldValue = false, valueColor = '#111827') => {
-    ctx.font = '12px "Roboto Mono", Menlo, Consolas, monospace';
-    ctx.fillStyle = '#6b7280';
-    ctx.textAlign = 'left';
-    ctx.fillText(label, pad, y);
-    ctx.font = `${boldValue ? 'bold ' : ''}12px "Roboto Mono", Menlo, Consolas, monospace`;
-    ctx.fillStyle = valueColor;
-    ctx.textAlign = 'right';
-    ctx.fillText(value, width - pad, y);
-    y += 22;
-  };
-
-  // Meta block
-  drawRow('RECEIPT NO.', `#${order.id}`, true);
-  drawRow('DATE / TIME', formatReceiptDate(order.createdAt));
-  drawRow('ORDER STATUS', order.status, true, '#059669');
-  drawRow('CHANNEL', order.channel.toUpperCase());
-
-  y += 4;
-  drawDivider(true);
-
-  // Customer block
-  ctx.textAlign = 'left';
-  ctx.fillStyle = '#6b7280';
-  ctx.font = 'bold 11px "Roboto Mono", Menlo, Consolas, monospace';
-  ctx.fillText('CUSTOMER & DELIVERY', pad, y);
-  y += 22;
-
-  drawRow('RECIPIENT', order.customerName, true);
-  drawRow('PHONE', order.customerPhone || 'N/A');
-
-  ctx.font = '12px "Roboto Mono", Menlo, Consolas, monospace';
-  ctx.fillStyle = '#6b7280';
-  ctx.textAlign = 'left';
-  ctx.fillText('ADDRESS', pad, y);
-  ctx.fillStyle = '#111827';
-  ctx.textAlign = 'right';
-  for (const line of addressLines) {
-    ctx.fillText(line, width - pad, y);
-    y += 18;
-  }
-
-  y += 8;
-  drawDivider(true);
-
-  // Items header
-  ctx.textAlign = 'left';
-  ctx.fillStyle = '#6b7280';
-  ctx.font = 'bold 11px "Roboto Mono", Menlo, Consolas, monospace';
-  ctx.fillText('ITEMIZED ORDER', pad, y);
-  ctx.textAlign = 'right';
-  ctx.fillText('AMOUNT', width - pad, y);
-  y += 22;
-
-  for (const item of order.items) {
-    const lineTotal = item.totalPrice ?? item.unitPrice * item.quantity;
-    ctx.font = 'bold 13px sans-serif';
-    const nameLines = wrapCanvasText(ctx, item.productName, contentW - 110);
-
-    ctx.fillStyle = '#111827';
-    ctx.textAlign = 'left';
-    nameLines.forEach((line, idx) => {
-      ctx.fillText(line, pad, y + idx * 18);
-    });
-
-    ctx.font = 'bold 13px "Roboto Mono", Menlo, Consolas, monospace';
-    ctx.textAlign = 'right';
-    ctx.fillText(`$${lineTotal.toFixed(2)}`, width - pad, y);
-
-    y += nameLines.length * 18;
-    ctx.font = '11px "Roboto Mono", Menlo, Consolas, monospace';
-    ctx.fillStyle = '#6b7280';
-    ctx.textAlign = 'left';
-    ctx.fillText(`Qty ${item.quantity} × $${item.unitPrice.toFixed(2)}`, pad, y + 2);
-    y += 24;
-  }
-
-  drawDivider(true);
-
-  // Totals
-  const totalKhr = Math.round(order.totalAmount * KHR_RATE).toLocaleString();
-  drawRow('SUBTOTAL', `$${order.totalAmount.toFixed(2)}`);
-  drawRow('EXPRESS DELIVERY', 'FREE', true, '#059669');
-  drawRow('PAYMENT METHOD', formatPaymentLabel(order.paymentMethod));
-
-  y += 4;
-  ctx.fillStyle = '#f3f4f6';
-  ctx.fillRect(pad - 8, y - 14, contentW + 16, 48);
-  ctx.strokeStyle = '#111827';
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(pad - 8, y - 14, contentW + 16, 48);
-
-  ctx.textAlign = 'left';
-  ctx.fillStyle = '#111827';
-  ctx.font = 'bold 14px "Roboto Mono", Menlo, Consolas, monospace';
-  ctx.fillText('TOTAL DUE (USD)', pad + 4, y + 8);
-  ctx.font = '11px "Roboto Mono", Menlo, Consolas, monospace';
-  ctx.fillStyle = '#4b5563';
-  ctx.fillText(`Approx. ${totalKhr} KHR`, pad + 4, y + 25);
-
-  ctx.textAlign = 'right';
-  ctx.fillStyle = '#111827';
-  ctx.font = 'bold 20px "Roboto Mono", Menlo, Consolas, monospace';
-  ctx.fillText(`$${order.totalAmount.toFixed(2)}`, width - pad - 4, y + 17);
-
-  y += 62;
-
-  // Footer
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#111827';
-  ctx.font = 'bold 11px "Roboto Mono", Menlo, Consolas, monospace';
-  ctx.fillText('1-YEAR OFFICIAL HARDWARE WARRANTY • 7-DAY REPLACEMENT', width / 2, y);
-  y += 18;
-  ctx.fillStyle = '#6b7280';
-  ctx.font = '11px "Roboto Mono", Menlo, Consolas, monospace';
-  ctx.fillText(`Keep Receipt #${order.id} for warranty & parcel verification.`, width / 2, y);
-  y += 16;
-  ctx.fillText('Thank you for shopping with NovaMart Cambodia.', width / 2, y);
-
-  const link = document.createElement('a');
-  link.download = `NovaMart-Receipt-${order.id}.png`;
-  link.href = canvas.toDataURL('image/png');
-  link.click();
+  return null;
 }
 
 interface OrderReceiptProps {
@@ -327,36 +120,156 @@ export default function OrderReceipt({
   showKhqr = true
 }: OrderReceiptProps) {
   const [copied, setCopied] = useState(false);
-  const [downloaded, setDownloaded] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [savedToast, setSavedToast] = useState('');
+  const [sendingTg, setSendingTg] = useState(false);
+  const [tgSentMsg, setTgSentMsg] = useState('');
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [isTgWebView, setIsTgWebView] = useState(false);
+  const [tgChatId, setTgChatId] = useState<string>('');
+
+  useEffect(() => {
+    const tg = getTelegramWebApp();
+    if (tg) {
+      setIsTgWebView(true);
+      if (tg.initDataUnsafe?.user?.id) {
+        setTgChatId(String(tg.initDataUnsafe.user.id));
+      }
+    }
+  }, []);
 
   const totalKhr = Math.round(order.totalAmount * KHR_RATE).toLocaleString();
   const itemCount = order.items.reduce((sum, i) => sum + i.quantity, 0);
+  const encodedPayload = encodeOrderPayload(order);
+  const receiptPath = `/receipt/${encodeURIComponent(order.id)}?d=${encodeURIComponent(encodedPayload)}`;
+  const imageInlinePath = `/api/receipt/${encodeURIComponent(order.id)}/image?d=${encodeURIComponent(encodedPayload)}`;
+  const imageDownloadPath = `/api/receipt/${encodeURIComponent(order.id)}/image?download=1&d=${encodeURIComponent(encodedPayload)}`;
 
-  const handleCopy = () => {
+  const handleCopy = async () => {
+    const text = formatPlainTextReceipt(order);
     try {
-      navigator.clipboard.writeText(formatPlainTextReceipt(order));
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      await navigator.clipboard.writeText(text);
     } catch {
-      // ignore
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textarea);
+    }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleSendToTelegram = async () => {
+    const targetChatId = tgChatId || order.channelUserId;
+    if (!targetChatId) return;
+
+    setSendingTg(true);
+    setTgSentMsg('');
+    try {
+      const res = await fetch(`/api/receipt/${encodeURIComponent(order.id)}/send-telegram`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chatId: targetChatId, order })
+      });
+      const data = await res.json();
+      if (data.success) {
+        setTgSentMsg('Receipt image sent to your Telegram chat!');
+      } else {
+        setTgSentMsg(data.error || 'Could not send to Telegram chat.');
+      }
+    } catch {
+      setTgSentMsg('Network error sending receipt to Telegram.');
+    } finally {
+      setSendingTg(false);
     }
   };
 
-  const handleDownload = () => {
+  const handleSaveReceipt = async () => {
     saveReceiptLocally(order);
-    downloadReceiptPng(order);
-    setDownloaded(true);
-    setTimeout(() => setDownloaded(false), 2000);
+    setSaving(true);
+    setSavedToast('');
+
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    const fullDownloadUrl = `${origin}${imageDownloadPath}`;
+    const safeFilename = `NovaMart-Receipt-${order.id}.png`;
+    const tg = getTelegramWebApp();
+
+    try {
+      // Inside Telegram Mini App WebView, <a download> is blocked by WKWebView.
+      // Try Telegram native downloadFile (Bot API 8.0+) AND show preview modal with 1-tap Send-to-Chat + Browser Download.
+      if (tg) {
+        if (typeof tg.downloadFile === 'function' && tg.isVersionAtLeast?.('8.0')) {
+          try {
+            tg.downloadFile({ url: fullDownloadUrl, file_name: safeFilename });
+          } catch {
+            // fallback to preview modal below
+          }
+        }
+        setPreviewOpen(true);
+        setSavedToast('Receipt ready');
+        return;
+      }
+
+      // Standard desktop/mobile browser: fetch real PNG blob and trigger attached <a download>
+      const res = await fetch(imageDownloadPath, { cache: 'no-store' });
+      if (!res.ok) {
+        throw new Error('Image fetch failed');
+      }
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = safeFilename;
+      link.style.display = 'none';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 4000);
+      setSavedToast('Saved PNG');
+      setTimeout(() => setSavedToast(''), 2500);
+    } catch {
+      // Direct server attachment fallback
+      window.location.href = imageDownloadPath;
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handlePrint = () => {
     saveReceiptLocally(order);
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    const printUrl = `${origin}/receipt/${encodeURIComponent(order.id)}?print=1&d=${encodeURIComponent(encodedPayload)}`;
+    const tg = getTelegramWebApp();
+
+    if (tg && typeof tg.openLink === 'function') {
+      // Open in system browser (Safari/Chrome) because Telegram WebView disables window.print()
+      tg.openLink(printUrl);
+      return;
+    }
+
     if (compact) {
-      window.open(`/receipt/${encodeURIComponent(order.id)}?print=1`, '_blank');
+      window.open(printUrl, '_blank');
     } else {
       window.print();
     }
   };
+
+  const handleOpenBrowserDownload = () => {
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    const fullDownloadUrl = `${origin}${imageDownloadPath}`;
+    const tg = getTelegramWebApp();
+    if (tg && typeof tg.openLink === 'function') {
+      tg.openLink(fullDownloadUrl);
+    } else {
+      window.open(fullDownloadUrl, '_blank');
+    }
+  };
+
+  const canSendToTelegram = Boolean(tgChatId || order.channelUserId);
 
   return (
     <div className="space-y-3 text-left">
@@ -497,15 +410,23 @@ export default function OrderReceipt({
         </div>
       )}
 
+      {/* Feedback Banner for Telegram Send */}
+      {tgSentMsg && (
+        <div className="print:hidden p-2.5 border border-sky-400/40 bg-sky-950/30 text-sky-300 text-[11px] font-mono">
+          {tgSentMsg}
+        </div>
+      )}
+
       {/* Receipt Actions (hidden when printing) */}
       <div className="print:hidden grid grid-cols-2 gap-2 font-mono text-[11px]">
         <button
           type="button"
-          onClick={handleDownload}
-          className="py-2 px-3 bg-white text-black font-bold hover:bg-slate-200 transition flex items-center justify-center gap-1.5"
+          disabled={saving}
+          onClick={handleSaveReceipt}
+          className="py-2 px-3 bg-white text-black font-bold hover:bg-slate-200 transition flex items-center justify-center gap-1.5 disabled:opacity-50"
         >
-          {downloaded ? <Check className="w-3.5 h-3.5" /> : <Download className="w-3.5 h-3.5" />}
-          <span>{downloaded ? 'Saved PNG' : 'Save Receipt'}</span>
+          {savedToast ? <Check className="w-3.5 h-3.5" /> : <Download className="w-3.5 h-3.5" />}
+          <span>{saving ? 'Generating...' : savedToast || 'Save Receipt'}</span>
         </button>
 
         <button
@@ -514,8 +435,20 @@ export default function OrderReceipt({
           className="py-2 px-3 border border-[var(--line-strong)] bg-[var(--card-bg-subtle)] text-white hover:border-white transition flex items-center justify-center gap-1.5"
         >
           <Printer className="w-3.5 h-3.5" />
-          <span>Print / PDF</span>
+          <span>{isTgWebView ? 'Print in Browser' : 'Print / PDF'}</span>
         </button>
+
+        {canSendToTelegram && (
+          <button
+            type="button"
+            disabled={sendingTg}
+            onClick={handleSendToTelegram}
+            className="col-span-2 py-2 px-3 border border-sky-400/40 bg-sky-950/25 text-sky-300 hover:border-sky-400 hover:text-white transition flex items-center justify-center gap-1.5 disabled:opacity-50"
+          >
+            <Send className="w-3.5 h-3.5" />
+            <span>{sendingTg ? 'Sending PNG to Telegram...' : 'Send Receipt Image to My Telegram Chat'}</span>
+          </button>
+        )}
 
         <button
           type="button"
@@ -530,7 +463,7 @@ export default function OrderReceipt({
 
         {compact && (
           <Link
-            href={`/receipt/${encodeURIComponent(order.id)}`}
+            href={receiptPath}
             onClick={() => saveReceiptLocally(order)}
             className="py-2 px-3 border border-[var(--line)] text-sky-400 hover:text-white hover:border-sky-400 transition flex items-center justify-center gap-1.5"
           >
@@ -540,6 +473,65 @@ export default function OrderReceipt({
           </Link>
         )}
       </div>
+
+      {/* Receipt Image Preview Modal (for Telegram WebView where <a download> is restricted) */}
+      {previewOpen && (
+        <div
+          className="print:hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setPreviewOpen(false)}
+        >
+          <div
+            className="w-full max-w-md bg-[#0c0d12] border border-[var(--line-strong)] max-h-[90vh] overflow-y-auto p-4 space-y-3 font-mono"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-2 border-b border-[var(--line)]">
+              <span className="text-xs font-bold text-white">Receipt #{order.id} (PNG)</span>
+              <button
+                type="button"
+                onClick={() => setPreviewOpen(false)}
+                className="p-1 border border-[var(--line)] text-[var(--muted)] hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="bg-white p-1 border border-[var(--line)]">
+              <img
+                src={imageInlinePath}
+                alt={`NovaMart Receipt #${order.id}`}
+                className="w-full h-auto block"
+              />
+            </div>
+
+            <p className="text-[10px] text-[var(--muted)] text-center leading-relaxed">
+              Long-press or right-click the receipt image to save directly, or choose an option below:
+            </p>
+
+            <div className="space-y-2 text-xs">
+              {canSendToTelegram && (
+                <button
+                  type="button"
+                  disabled={sendingTg}
+                  onClick={handleSendToTelegram}
+                  className="w-full py-2.5 bg-white text-black font-bold hover:bg-slate-200 transition flex items-center justify-center gap-1.5 disabled:opacity-50"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{sendingTg ? 'Sending to Chat...' : 'Send PNG to My Telegram Chat'}</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={handleOpenBrowserDownload}
+                className="w-full py-2.5 border border-[var(--line-strong)] text-white hover:border-white transition flex items-center justify-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Download PNG in Browser</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
